@@ -51,6 +51,7 @@ var (
 	displayServer = flag.String("display-server", "wayland", "x11 or wayland")
 	runAsRoot = flag.Bool("root", false, "run QEMU as root")
 	qemuUsername = flag.String("qemu-user", "libvirt-qemu", "user to run QEMU as (if not root)")
+	loopDelay = flag.Int("loop-delay", -1, "seconds to wait after VM exits before relaunching (use -1 to disable looping)")
 	vmName = flag.String("vm", "", "name of VM to launch")
 	verbose = flag.Bool("verbose", false, "verbose output")
 )
@@ -125,7 +126,11 @@ func runHelperCmd(cmd *exec.Cmd) {
 
 	err := cmd.Run()
 	if err != nil {
-		log.Fatalf("failed to run helper process: %v, %s", err, out.String())
+		if *loopDelay < 0 {
+			log.Fatalf("failed to run helper process: %v, %s", err, out.String())
+		} else {
+			log.Printf("failed to run helper process: %v, %s", err, out.String())
+		}
 	}
 }
 
@@ -136,11 +141,15 @@ func killHelperCmd(cmd *exec.Cmd) {
 
 	err := cmd.Process.Kill()
 	if err != nil {
-		log.Fatalf("failed to kill helper process: %v, %s", err, out.String())
+		if *loopDelay < 0 {
+			log.Fatalf("failed to kill helper process: %v, %s", err, out.String())
+		} else {
+			log.Printf("failed to kill helper process: %v, %s", err, out.String())
+		}
 	}
 }
 
-func main() {
+func runOnce() {
 	flag.Parse()
 
 	if *displayServer != "x11" && *displayServer != "wayland" {
@@ -587,6 +596,24 @@ func main() {
 		log.Printf("Qemu returned %v, %s", err, qemuOut.String())
 	}
 	if err != nil {
-		log.Fatalf("failed to run Qemu: %v, %s", err, qemuOut.String())
+		if *loopDelay < 0 {
+			log.Fatalf("failed to run Qemu: %v, %s", err, qemuOut.String())
+		} else {
+			log.Printf("failed to run Qemu: %v, %s", err, qemuOut.String())
+		}
+	}
+}
+
+func main() {
+	flag.Parse()
+
+	for {
+		runOnce()
+
+		if *loopDelay < 0 {
+			break
+		}
+
+		time.Sleep(time.Duration(*loopDelay) * time.Second)
 	}
 }
